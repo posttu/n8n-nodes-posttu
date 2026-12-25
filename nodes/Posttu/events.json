@@ -1,0 +1,290 @@
+[
+  {
+    "label": "Channel Connected",
+    "value": "channel.connected"
+  },
+  {
+    "label": "Channel Disconnected",
+    "value": "channel.disconnected"
+  },
+  {
+    "label": "Channel Analytics Updated",
+    "value": "channel.analytics.updated"
+  },
+  {
+    "label": "Post Analytics Updated",
+    "value": "post.analytics.updated"
+  },
+  {
+    "label": "Post Publish Scheduled",
+    "value": "post.publish.scheduled"
+  },
+  {
+    "label": "Post Publish Approved",
+    "value": "post.publish.approved"
+  },
+  {
+    "label": "Post Publish Rejected",
+    "value": "post.publish.rejected"
+  },
+  {
+    "label": "Post Publish Success",
+    "value": "post.publish.success"
+  },
+  {
+    "label": "Post Retry Scheduled",
+    "value": "post.publish.retry_scheduled"
+  },
+  {
+    "label": "Post Publish Failed",
+    "value": "post.publish.failed"
+  },
+  {
+    "label": "Inbox Comment Created",
+    "value": "inbox.comment.created"
+  },
+  {
+    "label": "Inbox Mention Created",
+    "value": "inbox.mention.created"
+  },
+  {
+    "label": "Inbox Message Created",
+    "value": "inbox.message.created"
+  },
+  {
+    "label": "Fansly Posts Created",
+    "value": "fansly.posts.created"
+  },
+  {
+    "label": "Fansly Posts Liked",
+    "value": "fansly.posts.liked"
+  },
+  {
+    "label": "Fansly Posts Unliked",
+    "value": "fansly.posts.unliked"
+  },
+  {
+    "label": "Fansly Posts Updated",
+    "value": "fansly.posts.updated"
+  },
+  {
+    "label": "Fansly Posts Deleted",
+    "value": "fansly.posts.deleted"
+  },
+  {
+    "label": "Fansly Media Liked",
+    "value": "fansly.media.liked"
+  },
+  {
+    "label": "Fansly Media PPV Purchased",
+    "value": "fansly.media.ppv.purchased"
+  },
+  {
+    "label": "Fansly Media Bundle Purchased",
+    "value": "fansly.media.bundle.purchased"
+  },
+  {
+    "label": "Fansly Followers New",
+    "value": "fansly.followers.new"
+  },
+  {
+    "label": "Fansly Followers Removed",
+    "value": "fansly.followers.removed"
+  },
+  {
+    "label": "Fansly Messages Received",
+    "value": "fansly.messages.received"
+  },
+  {
+    "label": "Fansly Messages Sent",
+    "value": "fansly.messages.sent"
+  },
+  {
+    "label": "Fansly Messages Liked",
+    "value": "fansly.messages.liked"
+  },
+  {
+    "label": "Fansly Messages Deleted",
+    "value": "fansly.messages.deleted"
+  },
+  {
+    "label": "Fansly Users Typing",
+    "value": "fansly.users.typing"
+  },
+  {
+    "label": "Fansly Wallet Balance Updated",
+    "value": "fansly.wallet.balance_updated"
+  },
+  {
+    "label": "Fansly Tips Received",
+    "value": "fansly.tips.received"
+  },
+  {
+    "label": "Fansly Users Online",
+    "value": "fansly.users.online"
+  },
+  {
+    "label": "Fansly Users Offline",
+    "value": "fansly.users.offline"
+  },
+  {
+    "label": "Fansly Subscriptions New",
+    "value": "fansly.subscriptions.new"
+  },
+  {
+    "label": "Fansly Polls Voted",
+    "value": "fansly.polls.voted"
+  },
+  {
+    "label": "Fansly Polls Subscribed",
+    "value": "fansly.polls.subscribed"
+  },
+  {
+    "label": "Fansly Polls Unsubscribed",
+    "value": "fansly.polls.unsubscribed"
+  },
+  {
+    "label": "Fansly Chat Message Received",
+    "value": "fansly.chat.message_received"
+  },
+  {
+    "label": "Fanvue New Follower",
+    "value": "fanvue.followers.new"
+  },
+  {
+    "label": "Fanvue Message Received",
+    "value": "fanvue.messages.received"
+  },
+  {
+    "label": "Fanvue Message Sent",
+    "value": "fanvue.messages.sent"
+  },
+  {
+    "label": "Fanvue Message Liked",
+    "value": "fanvue.messages.liked"
+  },
+  {
+    "label": "Fanvue Post Liked",
+    "value": "fanvue.posts.liked"
+  },
+  {
+    "label": "Fanvue Post Commented",
+    "value": "fanvue.posts.commented"
+  },
+  {
+    "label": "Fanvue New Subscription",
+    "value": "fanvue.subscriptions.new"
+  },
+  {
+    "label": "Fanvue Subscription Deactivated",
+    "value": "fanvue.subscriptions.deactivated"
+  },
+  {
+    "label": "Fanvue Payment Succeeded",
+    "value": "fanvue.payments.succeeded"
+  },
+  {
+    "label": "Fanvue Checkout Link Purchase",
+    "value": "fanvue.purchases.new"
+  },
+  {
+    "label": "OnlyFans Transactions New",
+    "value": "onlyfans.transactions.new"
+  },
+  {
+    "label": "OnlyFans Messages Received",
+    "value": "onlyfans.messages.received"
+  },
+  {
+    "label": "OnlyFans Messages Sent",
+    "value": "onlyfans.messages.sent"
+  },
+  {
+    "label": "OnlyFans Messages PPV Unlocked",
+    "value": "onlyfans.messages.ppv.unlocked"
+  },
+  {
+    "label": "OnlyFans Messages Deleted",
+    "value": "onlyfans.messages.deleted"
+  },
+  {
+    "label": "OnlyFans Messages Liked",
+    "value": "onlyfans.messages.liked"
+  },
+  {
+    "label": "OnlyFans Chat Queue Updated",
+    "value": "onlyfans.chat_queue.updated"
+  },
+  {
+    "label": "OnlyFans Chat Queue Finished",
+    "value": "onlyfans.chat_queue.finished"
+  },
+  {
+    "label": "OnlyFans Tips Received",
+    "value": "onlyfans.tips.received"
+  },
+  {
+    "label": "OnlyFans Subscriptions New",
+    "value": "onlyfans.subscriptions.new"
+  },
+  {
+    "label": "OnlyFans Subscriptions Renewed",
+    "value": "onlyfans.subscriptions.renewed"
+  },
+  {
+    "label": "OnlyFans Posts Liked",
+    "value": "onlyfans.posts.liked"
+  },
+  {
+    "label": "OnlyFans Users Typing",
+    "value": "onlyfans.users.typing"
+  },
+  {
+    "label": "OnlyFans Users Online",
+    "value": "onlyfans.users.online"
+  },
+  {
+    "label": "OnlyFans Users Offline",
+    "value": "onlyfans.users.offline"
+  },
+  {
+    "label": "Fanvue Disputes Created",
+    "value": "fanvue.disputes.created"
+  },
+  {
+    "label": "Fanvue Disputes Flagged",
+    "value": "fanvue.disputes.flagged"
+  },
+  {
+    "label": "Fanvue Fans Status Changed",
+    "value": "fanvue.fans.status_changed"
+  },
+  {
+    "label": "Fanvue Messages Deleted",
+    "value": "fanvue.messages.deleted"
+  },
+  {
+    "label": "Fanvue Messages Read",
+    "value": "fanvue.messages.read"
+  },
+  {
+    "label": "Fanvue Payments Failed",
+    "value": "fanvue.payments.failed"
+  },
+  {
+    "label": "Fanvue Payments Pending",
+    "value": "fanvue.payments.pending"
+  },
+  {
+    "label": "Fanvue Payouts Paid",
+    "value": "fanvue.payouts.paid"
+  },
+  {
+    "label": "Fanvue Refunds Created",
+    "value": "fanvue.refunds.created"
+  },
+  {
+    "label": "Fanvue Subscriptions Cancel At Period End Changed",
+    "value": "fanvue.subscriptions.cancel_at_period_end_changed"
+  }
+]

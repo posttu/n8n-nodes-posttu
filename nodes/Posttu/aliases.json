@@ -1,0 +1,22 @@
+{
+  "creator.follow.created": "fanvue.followers.new",
+  "creator.message.received": "fanvue.messages.received",
+  "creator.message.sent": "fanvue.messages.sent",
+  "creator.message.reaction": "fanvue.messages.liked",
+  "creator.post.liked": "fanvue.posts.liked",
+  "creator.post.commented": "fanvue.posts.commented",
+  "creator.subscription.activated": "fanvue.subscriptions.new",
+  "creator.subscription.deactivated": "fanvue.subscriptions.deactivated",
+  "creator.payment.succeeded": "fanvue.payments.succeeded",
+  "checkout_link.payment.succeeded": "fanvue.purchases.new",
+  "checkout_link.dispute.created": "fanvue.disputes.created",
+  "checkout_link.dispute.flagged": "fanvue.disputes.flagged",
+  "creator.fan.status_changed": "fanvue.fans.status_changed",
+  "creator.message.deleted": "fanvue.messages.deleted",
+  "creator.message.read": "fanvue.messages.read",
+  "checkout_link.payment.failed": "fanvue.payments.failed",
+  "checkout_link.payment.pending": "fanvue.payments.pending",
+  "payout.paid": "fanvue.payouts.paid",
+  "checkout_link.refund.created": "fanvue.refunds.created",
+  "creator.subscription.cancel_at_period_end_changed": "fanvue.subscriptions.cancel_at_period_end_changed"
+}
