@@ -1,4 +1,4 @@
-import { actionFields, byName, runAction } from './actions';
+import { actionFields, byName, removedActions, runAction } from './actions';
 import { intentHeaders, publication } from './operations';
 import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 import type {
@@ -231,6 +231,9 @@ export class Posttu implements INodeType {
 					});
 					continue;
 				}
+				const guidance = removedActions.get(String(operation));
+				if (guidance)
+					throw new NodeOperationError(this.getNode(), guidance, { itemIndex: i });
 				const action = byName.get(String(operation));
 				if (action) {
 					for (const json of await runAction(this, action, i))

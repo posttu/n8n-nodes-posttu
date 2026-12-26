@@ -57,11 +57,17 @@ Testing sends real messages and public comments. Use an account you control. Ded
 
 Use **Schedule Broadcast** or **Send Broadcast** with one sending account. Supply conversation IDs on X, Bluesky or Mastodon, or creator list IDs on OnlyFans, Fansly or Fanvue. Use explicit recipients and review any exclusions. A test can reach the selected audience.
 
-Use `inbox:write` for changes and `inbox:read` for **List Broadcasts** and **Get Broadcast Progress**. Save the campaign and job IDs. Check `success`, `partial` and individual results before continuing. Choose the job or the whole campaign when editing, canceling, resuming or retrying failed recipients.
+Use `inbox:write` for changes and `inbox:read` for **List Broadcasts** and **Get Broadcast Progress**. Save the campaign and job IDs. Check `success`, `partial` and individual results before continuing. Choose the job or the whole campaign when editing, canceling or resuming. Resuming a canceled job can deliver messages immediately.
 
 ## Plan and report
 
-Use `posts:write` for edits, approvals, rescheduling and bulk posts. Check bulk progress with `posts:read`. Add only the permissions your flow uses.
+Use `posts:write` for edits, rescheduling and bulk posts. Check bulk progress with `posts:read`. Add only the permissions your flow uses.
+
+## Updating workflows from 0.2.0
+
+Remove **Approve Posts** and **Reject Posts** from existing workflows. A signed-in reviewer must make these decisions in Posttu. To continue a workflow after a decision, use **Posttu Trigger** with **Post Publish Approved** or **Post Publish Rejected**.
+
+Replace **Retry Failed Recipients** with **Get Broadcast Progress** to inspect results. Review failures in Posttu before retrying. Workflows that still reference a removed action stop at that step before sending a request unless you configure error handling.
 
 | Feature | Permissions |
 | --- | --- |

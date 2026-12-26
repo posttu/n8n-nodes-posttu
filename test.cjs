@@ -21,6 +21,30 @@ function context(rows, response, keep = false) {
 		},
 	};
 }
+test('the editor and execution registry omit unsupported actions', () => {
+	const { byName } = require('./dist/nodes/Posttu/actions.js');
+	const fields = node.description.properties;
+	const menus = fields.filter((f) => f.name === 'operation');
+	const options = menus.flatMap((menu) => menu.options.map((o) => o.value));
+	for (const key of ['approve_posts', 'reject_posts', 'retry_failed_broadcast']) {
+		assert.equal(options.includes(key), false);
+		assert.equal(byName.has(key), false);
+		assert.equal(fields.some((f) => f.displayOptions?.show?.operation?.includes(key)), false);
+	}
+	for (const key of ['resume_broadcast', 'broadcast_progress', 'schedule', 'draft']) {
+		assert.ok(options.includes(key));
+	}
+	for (const menu of menus) assert.ok(menu.options.some((o) => o.value === menu.default));
+});
+
+for (const operation of ['approve_posts', 'reject_posts', 'retry_failed_broadcast']) {
+	test(operation + ' stops legacy workflows without an API call', async () => {
+		const ctx = context([{ operation, channelId: 'ch', text: 'test' }]);
+		await assert.rejects(node.execute.call(ctx), /in Posttu/);
+		assert.equal(ctx.calls.length, 0);
+	});
+}
+
 test('list pairs each result with its input', async () => {
 	const ctx = context([{ operation: 'getAll', limit: 2 }], {
 		data: [{ id: 'a' }, { id: 'b' }],
@@ -92,6 +116,8 @@ test('trigger subscribes, rejects missing credentials and unselected events, and
 	assert.ok(
 		options.some((option) => option.value === 'post.publish.retry_scheduled'),
 	);
+	for (const event of ['post.publish.approved', 'post.publish.rejected'])
+		assert.ok(options.some((option) => option.value === event));
 	const hooks = trigger.webhookMethods.default;
 	const state = {};
 	const ctx = context([], { data: { id: 'ep_abc', deliveryToken: 'proof' } });

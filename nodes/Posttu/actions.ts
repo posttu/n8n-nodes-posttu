@@ -4,9 +4,16 @@ import type {
 	INodeProperties,
 	INodePropertyOptions,
 } from 'n8n-workflow';
-import { operations, type Operation, type Field, type Row } from './catalog';
+import { operations as catalog, type Operation, type Field, type Row } from './catalog';
 import { perform, checkResponse, type FileTransport } from './operations';
 
+// Filter once so the editor, AI tools and execution all use the same actions.
+export const removedActions = new Map([
+	['approve_posts', 'Approve this post in Posttu as a signed-in reviewer.'],
+	['reject_posts', 'Reject this post in Posttu as a signed-in reviewer.'],
+	['retry_failed_broadcast', 'Check broadcast progress and review failed recipients in Posttu.'],
+]);
+const operations = catalog.filter((op) => !removedActions.has(op.key));
 const aliases: Record<string, string> = {
 	list_posts: 'getAll',
 	list_inbox: 'inbox',
