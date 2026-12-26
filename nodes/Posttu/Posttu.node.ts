@@ -1,3 +1,5 @@
+import { actionFields, byName, runAction } from './actions';
+import { intentHeaders, publication } from './operations';
 import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 import type {
 	IDataObject,
@@ -22,70 +24,13 @@ export class Posttu implements INodeType {
 		group: ['output'],
 		version: 1,
 		subtitle: '={{$parameter["operation"]}}',
-		description: 'List, draft and schedule social posts',
+		description: 'Manage social posts, inbox, media, broadcasts and reporting',
 		defaults: { name: 'Posttu' },
 		inputs: [NodeConnectionTypes.Main],
 		outputs: [NodeConnectionTypes.Main],
 		credentials: [{ name: 'posttuApi', required: true }],
 		properties: [
-			{
-				displayName: 'Resource',
-				name: 'resource',
-				type: 'options',
-				noDataExpression: true,
-				default: 'post',
-				options: [
-					{ name: 'Channel', value: 'channel' },
-					{ name: 'Inbox', value: 'inbox' },
-					{ name: 'Post', value: 'post' },
-				],
-			},
-			{
-				displayName: 'Operation',
-				name: 'operation',
-				type: 'options',
-				noDataExpression: true,
-				default: 'channels',
-				displayOptions: { show: { resource: ['channel'] } },
-				options: [
-					{ name: 'Get Many', value: 'channels', action: 'Get many channels' },
-				],
-			},
-			{
-				displayName: 'Operation',
-				name: 'operation',
-				type: 'options',
-				noDataExpression: true,
-				default: 'inbox',
-				displayOptions: { show: { resource: ['inbox'] } },
-				options: [
-					{ name: 'Get Many', value: 'inbox', action: 'Get many inbox items' },
-				],
-			},
-			{
-				displayName: 'Operation',
-				displayOptions: { show: { resource: ['post'] } },
-				name: 'operation',
-				type: 'options',
-				noDataExpression: true,
-				default: 'getAll',
-				options: [
-					{ name: 'Create Draft', value: 'draft', action: 'Create a draft' },
-					{ name: 'Get', value: 'get', action: 'Get a post' },
-					{ name: 'Get Many', value: 'getAll', action: 'Get many posts' },
-					{
-						name: 'Publish Now',
-						value: 'publish',
-						action: 'Publish a post now',
-					},
-					{
-						name: 'Queue',
-						value: 'queue',
-						action: 'Queue a post for the next slot',
-					},
-					{ name: 'Schedule', value: 'schedule', action: 'Schedule a post' },
-				],
-			},
+			...actionFields(),
 			{
 				displayName: 'Post ID',
 				name: 'postId',
@@ -93,15 +38,6 @@ export class Posttu implements INodeType {
 				required: true,
 				default: '',
 				displayOptions: { show: { operation: ['get'] } },
-			},
-			{
-				displayName: 'Limit',
-				name: 'limit',
-				type: 'number',
-				typeOptions: { minValue: 1, maxValue: 100 },
-				default: 50,
-				description: 'Max number of results to return',
-				displayOptions: { show: { operation: ['getAll', 'inbox'] } },
 			},
 			{
 				displayName: 'Channel Name or ID',
@@ -128,20 +64,6 @@ export class Posttu implements INodeType {
 				},
 			},
 			{
-				displayName: 'Inbox Type',
-				name: 'inboxType',
-				required: true,
-				type: 'options',
-				default: 'COMMENT',
-				options: [
-					{ name: 'Comment', value: 'COMMENT' },
-					{ name: 'Mention', value: 'MENTION' },
-					{ name: 'Message', value: 'MESSAGE' },
-					{ name: 'Review', value: 'REVIEW' },
-				],
-				displayOptions: { show: { operation: ['inbox'] } },
-			},
-			{
 				displayName: 'Additional Fields',
 				name: 'additionalFields',
 				type: 'collection',
@@ -151,6 +73,14 @@ export class Posttu implements INodeType {
 					show: { operation: ['draft', 'schedule', 'queue', 'publish'] },
 				},
 				options: [
+					{
+						displayName: 'Idempotency Key',
+						name: 'idempotencyKey',
+						type: 'string',
+						default: '',
+						description:
+							'Stable event and step ID for safely retrying the same request',
+					},
 					{
 						displayName: 'First Comment',
 						name: 'firstComment',
@@ -180,6 +110,32 @@ export class Posttu implements INodeType {
 
 	methods = {
 		loadOptions: {
+			async getAccounts(
+				this: ILoadOptionsFunctions,
+			): Promise<INodePropertyOptions[]> {
+				const result: unknown =
+					await this.helpers.httpRequestWithAuthentication.call(
+						this,
+						'posttuApi',
+						{
+							method: 'GET',
+							url: 'https://posttu.com/api/v1/channels/list',
+							json: true,
+						},
+					);
+				if (!isRecord(result) || !Array.isArray(result.data))
+					throw new NodeOperationError(
+						this.getNode(),
+						'Unable to load accounts',
+					);
+				return result.data.filter(isRecord).map((row) => ({
+					name:
+						String(row.platform) +
+						' · ' +
+						String(row.username || row.displayName || row.id),
+					value: String(row.id),
+				}));
+			},
 			async getChannels(
 				this: ILoadOptionsFunctions,
 			): Promise<INodePropertyOptions[]> {
@@ -275,131 +231,67 @@ export class Posttu implements INodeType {
 					});
 					continue;
 				}
-				if (operation === 'channels' || operation === 'inbox') {
-					const channels = operation === 'channels';
-					const response: unknown =
-						await this.helpers.httpRequestWithAuthentication.call(
-							this,
-							'posttuApi',
-							{
-								method: 'GET',
-								url:
-									'https://posttu.com/api/v1/' +
-									(channels ? 'channels/list' : 'inbox'),
-								qs: channels
-									? { onlySocialChannels: true }
-									: {
-											type: this.getNodeParameter('inboxType', i),
-											limit: this.getNodeParameter('limit', i),
-											sort: 'desc',
-										},
-								json: true,
-							},
-						);
-					if (
-						!isRecord(response) ||
-						!Array.isArray(response.data) ||
-						response.success === false
-					)
-						throw new NodeOperationError(
-							this.getNode(),
-							'Unable to list Posttu records',
-							{ itemIndex: i },
-						);
-					for (const row of response.data.filter(isRecord)) {
-						const {
-							id,
-							username,
-							displayName,
-							platform,
-							status,
-							channelId,
-							type,
-							lastMessage,
-							updatedAt,
-							unread,
-							postId,
-						} = row;
-						output.push({
-							json: channels
-								? { id, username, displayName, platform, status }
-								: {
-										id,
-										channelId,
-										type,
-										platform,
-										lastMessage,
-										updatedAt,
-										unread,
-										postId,
-									},
-							pairedItem: { item: i },
-						});
-					}
+				const action = byName.get(String(operation));
+				if (action) {
+					for (const json of await runAction(this, action, i))
+						output.push({ json, pairedItem: { item: i } });
 					continue;
 				}
-				const list = operation === 'getAll';
-				let body: IDataObject;
-				if (list) {
-					body = { limit: this.getNodeParameter('limit', i) as number };
-				} else {
-					const channelId = String(
-						this.getNodeParameter('channelId', i),
-					).trim();
-					const text = String(this.getNodeParameter('text', i)).trim();
-					if (!channelId || !text)
+				const channelId = String(this.getNodeParameter('channelId', i)).trim();
+				const text = String(this.getNodeParameter('text', i)).trim();
+				if (!channelId || !text)
+					throw new NodeOperationError(
+						this.getNode(),
+						'Enter a channel ID and text',
+						{ itemIndex: i },
+					);
+				const base: IDataObject = {
+					text,
+					shouldPostImmediately: operation === 'publish',
+				};
+				const extra = this.getNodeParameter('additionalFields', i, {});
+				if (isRecord(extra)) {
+					for (const field of ['title', 'firstComment'])
+						if (typeof extra[field] === 'string' && extra[field].trim())
+							base[field] = extra[field].trim();
+					if (typeof extra.media === 'string')
+						base.media = extra.media
+							.split(',')
+							.map((id: string): string => id.trim())
+							.filter(Boolean);
+				}
+				if (operation === 'queue') base.useNextSlot = true;
+				if (operation === 'schedule') {
+					const date = new Date(String(this.getNodeParameter('timestamp', i)));
+					if (!(date.getTime() > Date.now()))
 						throw new NodeOperationError(
 							this.getNode(),
-							'Enter a channel ID and text',
+							'Choose a future publish time',
 							{ itemIndex: i },
 						);
-					const base: IDataObject = {
-						text,
-						shouldPostImmediately: operation === 'publish',
-					};
-					const extra = this.getNodeParameter('additionalFields', i, {});
-					if (isRecord(extra)) {
-						for (const field of ['title', 'firstComment'])
-							if (typeof extra[field] === 'string' && extra[field].trim())
-								base[field] = extra[field].trim();
-						if (typeof extra.media === 'string')
-							base.media = extra.media
-								.split(',')
-								.map((id: string): string => id.trim())
-								.filter(Boolean);
-					}
-					if (operation === 'queue') base.useNextSlot = true;
-					if (operation === 'schedule') {
-						const date = new Date(
-							String(this.getNodeParameter('timestamp', i)),
-						);
-						if (!(date.getTime() > Date.now()))
-							throw new NodeOperationError(
-								this.getNode(),
-								'Choose a future publish time',
-								{ itemIndex: i },
-							);
-						base.timestamp = date.toISOString();
-					} else if (
-						operation !== 'draft' &&
-						operation !== 'queue' &&
-						operation !== 'publish'
-					)
-						throw new NodeOperationError(this.getNode(), 'Unknown operation', {
-							itemIndex: i,
-						});
-					body = {
-						isDraft: operation === 'draft',
-						postDetails: { base, channels: [channelId] },
-					};
-				}
+					base.timestamp = date.toISOString();
+				} else if (
+					operation !== 'draft' &&
+					operation !== 'queue' &&
+					operation !== 'publish'
+				)
+					throw new NodeOperationError(this.getNode(), 'Unknown operation', {
+						itemIndex: i,
+					});
+				const body = {
+					isDraft: operation === 'draft',
+					postDetails: { base, channels: [channelId] },
+				};
 				const response: unknown =
 					await this.helpers.httpRequestWithAuthentication.call(
 						this,
 						'posttuApi',
 						{
 							method: 'POST',
-							url: 'https://posttu.com/api/v1/posts' + (list ? '' : '/create'),
+							url: 'https://posttu.com/api/v1/posts/create',
+							headers: intentHeaders(
+								isRecord(extra) ? extra.idempotencyKey : undefined,
+							),
 							body,
 							json: true,
 						},
@@ -417,21 +309,22 @@ export class Posttu implements INodeType {
 						{ itemIndex: i },
 					);
 				}
-				if (!list && !response.data.length)
+				if (!response.data.length)
 					throw new NodeOperationError(
 						this.getNode(),
 						'Posttu returned no post IDs',
 						{ itemIndex: i },
 					);
-				for (const row of response.data) {
-					const json = list
-						? row
-						: { id: row, scheduledFor: response.scheduledFor ?? null };
-					if (!isRecord(json) || typeof json.id !== 'string')
-						throw new NodeOperationError(this.getNode(), 'Missing post ID', {
-							itemIndex: i,
-						});
-					output.push({ json, pairedItem: { item: i } });
+				const details = publication(response);
+				for (const id of response.data) {
+					output.push({
+						json: {
+							...details,
+							id,
+							scheduledFor: response.scheduledFor ?? null,
+						} as IDataObject,
+						pairedItem: { item: i },
+					});
 				}
 			} catch (error) {
 				if (!this.continueOnFail())

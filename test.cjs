@@ -14,6 +14,8 @@ function context(rows, response, keep = false) {
 			async httpRequestWithAuthentication(name, options) {
 				assert.equal(name, 'posttuApi');
 				calls.push(options);
+				if (options.returnFullResponse)
+					return { statusCode: 200, body: response };
 				return response;
 			},
 		},
@@ -84,8 +86,12 @@ test('trigger subscribes, rejects missing credentials and unselected events, and
 		PosttuTrigger,
 	} = require('./dist/nodes/Posttu/PosttuTrigger.node.js');
 	const trigger = new PosttuTrigger();
-	const options = trigger.description.properties.find((p) => p.name === 'events').options;
-	assert.ok(options.some((option) => option.value === 'post.publish.retry_scheduled'));
+	const options = trigger.description.properties.find(
+		(p) => p.name === 'events',
+	).options;
+	assert.ok(
+		options.some((option) => option.value === 'post.publish.retry_scheduled'),
+	);
 	const hooks = trigger.webhookMethods.default;
 	const state = {};
 	const ctx = context([], { data: { id: 'ep_abc', deliveryToken: 'proof' } });
@@ -153,4 +159,33 @@ test('post lookup matches the requested ID', async () => {
 	const [rows] = await node.execute.call(ctx);
 	assert.equal(rows[0].json.postStatus, 'DRAFT');
 	assert.ok(!('raw' in rows[0].json));
+});
+
+test('partial message errors retain delivery IDs for reconciliation', async () => {
+	const ctx = context([
+		{
+			operation: 'send_message',
+			channelId: 'ch1',
+			platform: 'INSTAGRAM',
+			chatId: 'chat1',
+			idempotencyKey: 'event-1',
+			message: 'Hello',
+		},
+	]);
+	ctx.helpers.httpRequestWithAuthentication = async (name, req) => {
+		assert.equal(req.ignoreHttpStatusErrors, true);
+		return {
+			statusCode: 502,
+			body: {
+				success: false,
+				partial: true,
+				error: 'Partial delivery',
+				data: { messageIds: ['m1'] },
+			},
+		};
+	};
+	await assert.rejects(
+		() => node.execute.call(ctx),
+		/Partial delivery.*m1.*Check delivery/,
+	);
 });

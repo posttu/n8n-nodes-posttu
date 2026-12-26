@@ -1,7 +1,7 @@
 {
 	"name": "@posttu/n8n-nodes-posttu",
-	"version": "0.1.0",
-	"description": "Manage social posts, read inbox items and trigger workflows on Posttu events",
+	"version": "0.2.0",
+	"description": "Manage social posts, inbox replies, broadcasts, media and reporting in Posttu",
 	"license": "MIT",
 	"author": {
 		"name": "Posttu",

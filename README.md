@@ -1,10 +1,10 @@
 # Posttu for n8n
 
-Use **Posttu** to turn workflow data into social posts and read your channels, posts and inbox. Use **Posttu Trigger** to start a workflow when something happens in your workspace.
+Use **Posttu** to publish posts, reply to customers, manage broadcasts and track results. Use **Posttu Trigger** to start a workflow when something happens in your workspace.
 
 ## Connect your workspace
 
-1. Once the npm package is published, open **Settings → Community nodes → Install** in self-hosted n8n and enter `@posttu/n8n-nodes-posttu`. Availability in n8n Cloud depends on verification.
+1. Open **Settings → Community nodes → Install** in self-hosted n8n and enter `@posttu/n8n-nodes-posttu`. Availability in n8n Cloud depends on verification.
 2. In Posttu, open **Settings → API Keys** and [create a workspace key](https://docs.posttu.com/authentication). Include `posts:read` for the connection test, even if your workspace has no posts.
 3. Add a **Posttu API** credential in n8n. Paste the key into **API Key** without the `Bearer` prefix.
 
@@ -39,5 +39,38 @@ Each input item creates a separate post. Under **Additional Fields**, you can ad
 Add **Posttu Trigger**, select **Post Publish Failed** under **Events**, and connect your notification node. You can select multiple events. Your n8n instance needs a public HTTPS webhook URL. Activating the workflow registers the subscription automatically. Deactivating it removes the subscription.
 
 Use `deliveryId` to avoid sending the same alert twice. If a post action times out, check the Posttu calendar before retrying.
+
+## Respond to customers
+
+1. Choose **New Direct Message**, **New Comment Instant** or **New Mention**. For existing items use **Inbox → Get Many** and select the item type. Grant `inbox:read` for inbox queries and `channels:read` for channel selection.
+2. For a direct message, map the channel, platform and `chatId`. **Get Message History** also needs the connected account’s `platformId` from the channel list. Review the thread before using **Send Direct Message**.
+3. For a comment, map the original channel and platform with the comment’s `inboxItemId` into **Reply to Comment**. **Create Comment** instead needs the social network’s external post ID and starts a new top-level comment.
+4. Grant `inbox:write` for replies and moderation. Check success before marking an item read, changing priority or archiving it. A mention may have no reply target.
+
+Testing sends real messages and public comments. Use an account you control. Deduplicate webhook deliveries by `deliveryId`. For a DM, map a unique idempotency key per intended message and reuse it only for identical retries. If a comment times out, inspect the post before trying again.
+
+## Reuse media
+
+**List Media** and **Find Media** require `posts:read`. Filter by file name, tag, alt text, file type or folder. **Upload Media** requires `posts:write` and a file, file name and MIME type. Supply the name of the incoming binary field, usually `data`. Lists return one item per row. Use the last row’s `nextCursor` once per page. If the upload is still processing, delay and check **Get Media Status** until `LIVE`. Stop on failure or after a bounded number of attempts. Map the media ID into the next action.
+
+## Manage broadcasts
+
+Use **Schedule Broadcast** or **Send Broadcast** with one sending account. Supply conversation IDs on X, Bluesky or Mastodon, or creator list IDs on OnlyFans, Fansly or Fanvue. Use explicit recipients and review any exclusions. A test can reach the selected audience.
+
+Use `inbox:write` for changes and `inbox:read` for **List Broadcasts** and **Get Broadcast Progress**. Save the campaign and job IDs. Check `success`, `partial` and individual results before continuing. Choose the job or the whole campaign when editing, canceling, resuming or retrying failed recipients.
+
+## Plan and report
+
+Use `posts:write` for edits, approvals, rescheduling and bulk posts. Check bulk progress with `posts:read`. Add only the permissions your flow uses.
+
+| Feature | Permissions |
+| --- | --- |
+| Calendar and channel analytics | `calendar:read`, `analytics:read` |
+| Profile overview | `profile:read` |
+| List or change tags | `tags:read`, `tags:write` |
+| Listening analytics or keyword changes | `inbox:read`, `inbox:write` |
+| Inspect workflows, runs and automations or preview an automation | `workflows:read` |
+
+Enabling keyword collection can incur charges. A preview checks a sample event without activating an automation.
 
 [Posttu support](mailto:support@posttu.com)

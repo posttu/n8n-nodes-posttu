@@ -1,0 +1,179 @@
+import type {
+	IDataObject,
+	IExecuteFunctions,
+	INodeProperties,
+	INodePropertyOptions,
+} from 'n8n-workflow';
+import { operations, type Operation, type Field, type Row } from './catalog';
+import { perform, checkResponse, type FileTransport } from './operations';
+
+const aliases: Record<string, string> = {
+	list_posts: 'getAll',
+	list_inbox: 'inbox',
+	list_channels: 'channels',
+};
+const keyFor = (op: Operation): string => aliases[op.key] ?? op.key;
+export const byName = new Map(operations.map((op) => [keyFor(op), op]));
+const original: INodePropertyOptions[] = [
+	{ name: 'Create Draft', value: 'draft', action: 'Create a draft' },
+	{ name: 'Get', value: 'get', action: 'Get a post' },
+	{ name: 'Publish Now', value: 'publish', action: 'Publish a post now' },
+	{ name: 'Queue', value: 'queue', action: 'Queue a post for the next slot' },
+	{ name: 'Schedule', value: 'schedule', action: 'Schedule a post' },
+];
+const param = (op: Operation, f: Field): string =>
+	op.key === 'list_inbox' && f.key === 'type' ? 'inboxType' : f.key;
+function field(op: Operation, f: Field): INodeProperties {
+	const binary = f.kind === 'file';
+	const channel = f.kind === 'channel';
+	const props: INodeProperties = {
+		displayName: binary
+			? 'Input Binary Field'
+			: channel
+				? 'Channel Name or ID'
+				: f.label,
+		name: param(op, f),
+		required: f.required,
+		type: 'string',
+		default: '',
+		displayOptions: {
+			show: { resource: [op.resource.toLowerCase()], operation: [keyFor(op)] },
+		},
+	};
+	if (binary) props.default = 'data';
+	if (f.hint) props.description = f.hint;
+	if (channel) {
+		props.type = 'options';
+		props.typeOptions = { loadOptionsMethod: 'getAccounts' };
+		props.description =
+			'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>';
+	} else if (f.choices) {
+		props.type = 'options';
+		props.options = [
+			{ name: f.required ? 'Choose…' : 'Not Set', value: '' },
+			...f.choices.map((value) => ({ name: value, value })),
+		];
+	} else if (f.kind === 'date') props.type = 'dateTime';
+	else if (f.kind === 'number') {
+		if (f.key === 'limit') {
+			props.type = 'number';
+			props.default =
+				op.key === 'list_posts' || op.key === 'list_inbox' ? 50 : 20;
+			props.typeOptions = { minValue: 1, maxValue: 100 };
+		}
+	} else if (f.kind === 'text' || f.kind === 'json')
+		props.typeOptions = { rows: 4 };
+	if (props.name === 'inboxType') props.default = 'COMMENT';
+	if (op.key === 'list_channels') props.default = 'Yes';
+	return props;
+}
+export function actionFields(): INodeProperties[] {
+	const resources = [...new Set(operations.map((op) => op.resource))].sort();
+	const fields: INodeProperties[] = [
+		{
+			displayName: 'Resource',
+			name: 'resource',
+			type: 'options',
+			noDataExpression: true,
+			default: 'post',
+			options: resources.map((name) => ({ name, value: name.toLowerCase() })),
+		},
+	];
+	for (const name of resources) {
+		const actions = operations.filter((op) => op.resource === name);
+		const options: INodePropertyOptions[] = actions.map((op) => ({
+			name: aliases[op.key] ? 'Get Many' : op.label,
+			value: keyFor(op),
+			action: op.label,
+			description: op.description,
+		}));
+		if (name === 'Post') options.push(...original);
+		fields.push({
+			displayName: 'Operation',
+			name: 'operation',
+			type: 'options',
+			noDataExpression: true,
+			default: keyFor(actions[0]),
+			displayOptions: { show: { resource: [name.toLowerCase()] } },
+			options: options.sort((a, b) => a.name.localeCompare(b.name)),
+		});
+		for (const op of actions)
+			for (const f of op.fields) fields.push(field(op, f));
+	}
+	return fields;
+}
+export async function runAction(
+	ctx: IExecuteFunctions,
+	op: Operation,
+	i: number,
+): Promise<IDataObject[]> {
+	const input: Row = {};
+	for (const f of op.fields)
+		input[f.key] = ctx.getNodeParameter(param(op, f), i, '');
+	let file: FileTransport | undefined;
+	if (op.key === 'upload_media') {
+		const bytes = await ctx.helpers.getBinaryDataBuffer(i, String(input.file));
+		file = {
+			bytes: bytes.length,
+			async put(url, headers): Promise<void> {
+				const res = await ctx.helpers.httpRequest({
+					method: 'PUT',
+					url,
+					headers,
+					body: bytes,
+					disableFollowRedirect: true,
+					returnFullResponse: true,
+					ignoreHttpStatusErrors: true,
+				});
+				if (
+					res.statusCode !== 412 &&
+					(res.statusCode < 200 || res.statusCode >= 300)
+				)
+					throw new Error('Upload failed');
+			},
+		};
+	}
+	const result = await perform(
+		op,
+		input,
+		async ({ method, path, params, headers }): Promise<unknown> => {
+			const response = await ctx.helpers.httpRequestWithAuthentication.call(
+				ctx,
+				'posttuApi',
+				{
+					method,
+					url: 'https://posttu.com' + path,
+					headers,
+					json: true,
+					returnFullResponse: true,
+					ignoreHttpStatusErrors: true,
+					disableFollowRedirect: true,
+					...(method === 'GET'
+						? { qs: params as IDataObject }
+						: { body: params as IDataObject }),
+				},
+			);
+			if (response.statusCode < 200 || response.statusCode >= 300) {
+				if (response.statusCode === 403)
+					throw new Error(
+						'Check workspace access and ' + op.scope + ' permission.',
+					);
+				if (response.body?.success === false) checkResponse(response.body);
+				throw new Error('Posttu request failed (' + response.statusCode + ')');
+			}
+			return response.body;
+		},
+		file,
+	);
+	if (result.found === false) return [];
+	if (Array.isArray(result.items) && op.outputs.includes('count'))
+		return result.items.map(
+			(v: Row): IDataObject =>
+				({
+					...v,
+					nextCursor: result.nextCursor,
+					hasMore: result.hasMore,
+				}) as IDataObject,
+		);
+	return [result as IDataObject];
+}

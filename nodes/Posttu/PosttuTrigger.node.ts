@@ -1,3 +1,4 @@
+import { inboxFields, inboxEvents } from './operations';
 import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 import type {
 	IDataObject,
@@ -9,6 +10,15 @@ import type {
 } from 'n8n-workflow';
 import aliases from './aliases.json';
 import catalog from './events.json';
+
+function selectedEvents(ctx: IHookFunctions | IWebhookFunctions): string[] {
+	const selection = ctx.getNodeParameter('eventPreset', 'custom');
+	const preset = inboxEvents.find((e) => e.event === selection);
+	if (preset) return [preset.event];
+	if (typeof selection === 'string' && selection !== 'custom') return [];
+	const events = ctx.getNodeParameter('events', []);
+	return Array.isArray(events) ? events.map(String) : [];
+}
 
 const base = 'https://posttu.com/api/v1/webhooks';
 // Manual test callbacks must never replace a live workflow subscription.
@@ -35,7 +45,8 @@ export class PosttuTrigger implements INodeType {
 		displayName: 'Posttu Trigger',
 		icon: { light: 'file:posttu.svg', dark: 'file:posttu.dark.svg' },
 		group: ['trigger'],
-		subtitle: '={{$parameter["events"].join(", ")}}',
+		subtitle:
+			'={{$parameter["eventPreset"] === "custom" ? ($parameter["events"] || []).join(", ") : $parameter["eventPreset"]}}',
 		version: 1,
 		description:
 			'Start a workflow when selected Posttu workspace events arrive',
@@ -53,8 +64,21 @@ export class PosttuTrigger implements INodeType {
 		],
 		properties: [
 			{
+				displayName: 'Trigger On',
+				name: 'eventPreset',
+				required: true,
+				type: 'options',
+				noDataExpression: true,
+				default: 'custom',
+				options: [
+					{ name: 'Workspace Events', value: 'custom' },
+					...inboxEvents.map((e) => ({ name: e.label, value: e.event })),
+				],
+			},
+			{
 				displayName: 'Events',
 				name: 'events',
+				displayOptions: { show: { eventPreset: ['custom'] } },
 				type: 'multiOptions',
 				required: true,
 				default: [],
@@ -73,7 +97,7 @@ export class PosttuTrigger implements INodeType {
 					state.configuration !==
 						JSON.stringify([
 							this.getNodeWebhookUrl('default'),
-							this.getNodeParameter('events'),
+							selectedEvents(this),
 						]) ||
 					!state.token
 				) {
@@ -96,9 +120,7 @@ export class PosttuTrigger implements INodeType {
 						response.data?.disabled === false &&
 						Array.isArray(response.data.events) &&
 						JSON.stringify(response.data.events.slice().sort()) ===
-							JSON.stringify(
-								(this.getNodeParameter('events') as string[]).slice().sort(),
-							)
+							JSON.stringify(selectedEvents(this).slice().sort())
 					)
 						return true;
 					await remove(this, state);
@@ -119,7 +141,7 @@ export class PosttuTrigger implements INodeType {
 			},
 			async create(this: IHookFunctions): Promise<boolean> {
 				const url = this.getNodeWebhookUrl('default');
-				const events = this.getNodeParameter('events');
+				const events = selectedEvents(this);
 				if (
 					!url?.startsWith('https://') ||
 					!Array.isArray(events) ||
@@ -165,12 +187,15 @@ export class PosttuTrigger implements INodeType {
 		const state = stateFor(this);
 		const headers = this.getHeaderData();
 		const event = this.getBodyData();
-		const selected = this.getNodeParameter('events');
+		const selected = selectedEvents(this);
+		const deliveryId = headers['svix-id'] ?? headers['webhook-id'];
 		const raw = String(event.event ?? event.type);
 		const type = Object.hasOwn(aliases, raw)
 			? aliases[raw as keyof typeof aliases]
 			: raw;
 		if (
+			typeof deliveryId !== 'string' ||
+			!deliveryId.trim() ||
 			!state.token ||
 			headers['x-posttu-token'] !== state.token ||
 			!Array.isArray(selected) ||
@@ -185,7 +210,8 @@ export class PosttuTrigger implements INodeType {
 							...event,
 							type,
 							payload: event.payload ?? event.data,
-							deliveryId: headers['svix-id'] ?? headers['webhook-id'],
+							...(inboxFields({ ...event, type }) as IDataObject),
+							deliveryId,
 						},
 					},
 				],
