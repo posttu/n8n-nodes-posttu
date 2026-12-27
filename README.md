@@ -80,3 +80,11 @@ Replace **Retry Failed Recipients** with **Get Broadcast Progress** to inspect r
 Enabling keyword collection can incur charges. A preview checks a sample event without activating an automation.
 
 [Posttu support](mailto:support@posttu.com)
+
+### Handling partial results and failures
+
+The node checks the HTTP status and the top-level Posttu response. It does not follow redirects or automatically repeat a failed write. Leave **Retry On Fail** off for publishing and delivery actions. When a write is unconfirmed, check the post, conversation or upload group in Posttu before submitting anything again.
+
+With **Continue On Fail**, branch on `success === false`. The error item stays paired to its input. Depending on the response it includes `status`, `code`, `requestId`, `retryable`, `retryAfterSeconds`, `partial`, `action`, `postIds`, `messageIds`, `bulkUploadGroupId`, `receipts` and ordered `outcomes`. A retry delay is a minimum wait. It never overrides `retryable: false` or `action: "reconcile"`. Provider error bodies and credentials are excluded.
+
+For lists, `partial: true` means some data was unavailable. Inspect `warnings` and follow `nextCursor` when `hasMore` is true. An empty page with a continuation or partial warning returns one metadata item with `count: 0` and `items: []`. A complete empty list still returns no items.

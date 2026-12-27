@@ -1,3 +1,4 @@
+import { isObject, posttuRequest, isPosttuFailure } from './responses';
 import { inboxFields, inboxEvents } from './operations';
 import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 import type {
@@ -30,7 +31,7 @@ function stateFor(ctx: IHookFunctions | IWebhookFunctions): IDataObject {
 }
 async function remove(ctx: IHookFunctions, state: IDataObject): Promise<void> {
 	if (typeof state.subscriptionId !== 'string') return;
-	await ctx.helpers.httpRequestWithAuthentication.call(ctx, 'posttuApi', {
+	await posttuRequest(ctx, {
 		method: 'DELETE',
 		url: base + '/' + encodeURIComponent(state.subscriptionId),
 		json: true,
@@ -105,33 +106,29 @@ export class PosttuTrigger implements INodeType {
 					return false;
 				}
 				try {
-					const response =
-						await this.helpers.httpRequestWithAuthentication.call(
-							this,
-							'posttuApi',
-							{
-								method: 'GET',
-								url:
-									base + '/' + encodeURIComponent(String(state.subscriptionId)),
-								json: true,
-							},
+					const response = await posttuRequest(this, {
+						method: 'GET',
+						url: base + '/' + encodeURIComponent(String(state.subscriptionId)),
+						json: true,
+					});
+					if (
+						!isObject(response.data) ||
+						typeof response.data.disabled !== 'boolean' ||
+						!Array.isArray(response.data.events)
+					)
+						throw new NodeOperationError(
+							this.getNode(),
+							'Invalid Posttu subscription. Verify it before retrying.',
 						);
 					if (
-						response.data?.disabled === false &&
-						Array.isArray(response.data.events) &&
+						response.data.disabled === false &&
 						JSON.stringify(response.data.events.slice().sort()) ===
 							JSON.stringify(selectedEvents(this).slice().sort())
 					)
 						return true;
 					await remove(this, state);
 				} catch (error) {
-					if (
-						!(
-							error instanceof Error &&
-							(('statusCode' in error && error.statusCode === 404) ||
-								('httpCode' in error && String(error.httpCode) === '404'))
-						)
-					)
+					if (!(isPosttuFailure(error) && error.details.status === 404))
 						throw new NodeOperationError(
 							this.getNode(),
 							error instanceof Error ? error : String(error),
@@ -152,22 +149,24 @@ export class PosttuTrigger implements INodeType {
 						'Select events and configure a public HTTPS webhook URL',
 					);
 				const state = stateFor(this);
-				const { data } = await this.helpers.httpRequestWithAuthentication.call(
-					this,
-					'posttuApi',
-					{
-						method: 'POST',
-						url: base,
-						json: true,
-						body: {
-							url,
-							events,
-							description: 'n8n workflow',
-							deliveryToken: true,
-						},
+				const { data } = await posttuRequest(this, {
+					method: 'POST',
+					url: base,
+					json: true,
+					body: {
+						url,
+						events,
+						description: 'n8n workflow',
+						deliveryToken: true,
 					},
-				);
-				if (!data?.id || !data.deliveryToken)
+				});
+				if (
+					!isObject(data) ||
+					typeof data.id !== 'string' ||
+					!data.id ||
+					typeof data.deliveryToken !== 'string' ||
+					!data.deliveryToken
+				)
 					throw new NodeOperationError(
 						this.getNode(),
 						'Missing Posttu subscription credentials',

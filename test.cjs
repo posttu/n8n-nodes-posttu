@@ -215,3 +215,114 @@ test('partial message errors retain delivery IDs for reconciliation', async () =
 		/Partial delivery.*m1.*Check delivery/,
 	);
 });
+test('partial writes are not repeated and keep only safe receipt fields', async () => {
+	const ctx = context(
+		[{ operation: 'publish', channelId: 'ch', text: 'hello' }],
+		null,
+		true,
+	);
+	ctx.helpers.httpRequestWithAuthentication = async (_name, req) => {
+		ctx.calls.push(req);
+		return {
+			statusCode: 429,
+			headers: { 'retry-after': '9', 'x-request-id': 'req_5' },
+			body: {
+				success: false,
+				partial: true,
+				code: 'PARTIAL_WRITE',
+				retryAfter: 75,
+				error: '<private>',
+				data: ['p1'],
+				retryable: true,
+				outcomes: [
+					{ index: 0, id: 'p1', accepted: true, details: 'private' },
+					{ index: 1, success: false, code: 'UNCONFIRMED' },
+				],
+			},
+		};
+	};
+	const [[{ json, pairedItem }]] = await node.execute.call(ctx);
+	assert.equal(ctx.calls.length, 1);
+	assert.equal(ctx.calls[0].disableFollowRedirect, true);
+	assert.equal(pairedItem.item, 0);
+	assert.equal(json.code, 'PARTIAL_WRITE');
+	assert.equal(json.status, 429);
+	assert.equal(json.retryable, false);
+	assert.equal(json.retryAfterSeconds, 75);
+	assert.equal(json.requestId, 'req_5');
+	assert.equal(json.action, 'reconcile');
+	assert.deepEqual(json.postIds, ['p1']);
+	assert.deepEqual(json.outcomes, [
+		{ index: 0, id: 'p1', accepted: true },
+		{ index: 1, success: false, code: 'UNCONFIRMED' },
+	]);
+	assert.doesNotMatch(JSON.stringify(json), /private/);
+});
+
+test('empty partial list pages retain their cursor and warning codes', async () => {
+	const ctx = context([{ operation: 'getAll', limit: 2 }], {
+		success: true,
+		partial: true,
+		data: [],
+		nextCursor: 'next=',
+		warnings: [{ code: 'PARTIAL_READ', message: 'private' }],
+	});
+	const [[{ json }]] = await node.execute.call(ctx);
+	assert.equal(json.partial, true);
+	assert.equal(json.count, 0);
+	assert.equal(json.nextCursor, 'next=');
+	assert.equal(json.hasMore, true);
+	assert.deepEqual(json.warnings, [{ code: 'PARTIAL_READ' }]);
+});
+
+test('unconfirmed sends and transport failures require reconciliation', async () => {
+	const row = {
+		operation: 'send_message',
+		channelId: 'ch',
+		platform: 'INSTAGRAM',
+		chatId: 'chat',
+		message: 'hello',
+		idempotencyKey: 'event',
+	};
+	for (const response of [
+		null,
+		{ success: true, data: {} },
+		{ success: false, error: 'private' },
+	]) {
+		const ctx = context([row], response, true);
+		if (!response)
+			ctx.helpers.httpRequestWithAuthentication = async () => {
+				throw new Error('private');
+			};
+		const [[{ json }]] = await node.execute.call(ctx);
+		assert.equal(json.retryable, false);
+		assert.equal(json.action, 'reconcile');
+		assert.doesNotMatch(JSON.stringify(json), /private/);
+	}
+});
+
+test('a failed webhook lookup does not delete the existing subscription', async () => {
+	const {
+		PosttuTrigger,
+	} = require('./dist/nodes/Posttu/PosttuTrigger.node.js');
+	const hooks = new PosttuTrigger().webhookMethods.default;
+	const events = ['post.publish.success'];
+	const url = 'https://example.org/events';
+	const state = {
+		subscriptionId: 'ep_test',
+		token: 'test',
+		configuration: JSON.stringify([url, events]),
+	};
+	const ctx = Object.assign(context([], { success: false, error: 'private' }), {
+		getMode: () => 'webhook',
+		getWorkflowStaticData: () => state,
+		getNodeWebhookUrl: () => url,
+		getNodeParameter: () => events,
+	});
+	await assert.rejects(hooks.checkExists.call(ctx), /Posttu request failed/);
+	assert.deepEqual(
+		ctx.calls.map((req) => req.method),
+		['GET'],
+	);
+	assert.equal(state.subscriptionId, 'ep_test');
+});

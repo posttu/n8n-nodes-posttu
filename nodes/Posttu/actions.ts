@@ -1,17 +1,26 @@
+import { partialRead, posttuRequest, isObject } from './responses';
 import type {
 	IDataObject,
 	IExecuteFunctions,
 	INodeProperties,
 	INodePropertyOptions,
 } from 'n8n-workflow';
-import { operations as catalog, type Operation, type Field, type Row } from './catalog';
-import { perform, checkResponse, type FileTransport } from './operations';
+import {
+	operations as catalog,
+	type Operation,
+	type Field,
+	type Row,
+} from './catalog';
+import { perform, type FileTransport } from './operations';
 
 // Filter once so the editor, AI tools and execution all use the same actions.
 export const removedActions = new Map([
 	['approve_posts', 'Approve this post in Posttu as a signed-in reviewer.'],
 	['reject_posts', 'Reject this post in Posttu as a signed-in reviewer.'],
-	['retry_failed_broadcast', 'Check broadcast progress and review failed recipients in Posttu.'],
+	[
+		'retry_failed_broadcast',
+		'Check broadcast progress and review failed recipients in Posttu.',
+	],
 ]);
 const operations = catalog.filter((op) => !removedActions.has(op.key));
 const aliases: Record<string, string> = {
@@ -123,15 +132,21 @@ export async function runAction(
 		file = {
 			bytes: bytes.length,
 			async put(url, headers): Promise<void> {
-				const res = await ctx.helpers.httpRequest({
-					method: 'PUT',
-					url,
-					headers,
-					body: bytes,
-					disableFollowRedirect: true,
-					returnFullResponse: true,
-					ignoreHttpStatusErrors: true,
-				});
+				const res = await ctx.helpers
+					.httpRequest({
+						method: 'PUT',
+						url,
+						headers,
+						body: bytes,
+						disableFollowRedirect: true,
+						returnFullResponse: true,
+						ignoreHttpStatusErrors: true,
+					})
+					.catch(() => {
+						throw new Error(
+							'Upload unconfirmed. Check Posttu before retrying.',
+						);
+					});
 				if (
 					res.statusCode !== 412 &&
 					(res.statusCode < 200 || res.statusCode >= 300)
@@ -140,47 +155,73 @@ export async function runAction(
 			},
 		};
 	}
+	let metadata: IDataObject = {};
+	let emptyCursor: string | undefined;
 	const result = await perform(
 		op,
 		input,
 		async ({ method, path, params, headers }): Promise<unknown> => {
-			const response = await ctx.helpers.httpRequestWithAuthentication.call(
+			const readOnly = method === 'GET' || op.scope.endsWith(':read');
+			const body = await posttuRequest(
 				ctx,
-				'posttuApi',
 				{
 					method,
 					url: 'https://posttu.com' + path,
 					headers,
-					json: true,
-					returnFullResponse: true,
-					ignoreHttpStatusErrors: true,
-					disableFollowRedirect: true,
 					...(method === 'GET'
 						? { qs: params as IDataObject }
 						: { body: params as IDataObject }),
 				},
+				readOnly,
+				readOnly
+					? undefined
+					: op.key === 'send_message'
+						? 'message'
+						: op.key === 'bulk_posts'
+							? 'bulk'
+							: undefined,
 			);
-			if (response.statusCode < 200 || response.statusCode >= 300) {
-				if (response.statusCode === 403)
-					throw new Error(
-						'Check workspace access and ' + op.scope + ' permission.',
-					);
-				if (response.body?.success === false) checkResponse(response.body);
-				throw new Error('Posttu request failed (' + response.statusCode + ')');
+			metadata = partialRead(body);
+			const cursor =
+				(isObject(body.data) ? body.data.nextCursor : undefined) ??
+				body.nextCursor ??
+				body.cursor;
+			if (cursor != null && (typeof cursor === 'string' || isObject(cursor))) {
+				const value =
+					typeof cursor === 'string' ? cursor : JSON.stringify(cursor);
+				if (value !== input.cursor) emptyCursor = value;
 			}
-			return response.body;
+			return body;
 		},
 		file,
 	);
-	if (result.found === false) return [];
+	if (result.found === false)
+		return metadata.partial ? [{ ...metadata, found: false }] : [];
+	if (result.success === false) metadata.retryable = false;
+	if (
+		Array.isArray(result.items) &&
+		!result.items.length &&
+		op.outputs.includes('count') &&
+		(metadata.partial || emptyCursor)
+	)
+		return [
+			{
+				...metadata,
+				count: 0,
+				items: [],
+				hasMore: !!emptyCursor,
+				nextCursor: emptyCursor ?? null,
+			},
+		];
 	if (Array.isArray(result.items) && op.outputs.includes('count'))
 		return result.items.map(
 			(v: Row): IDataObject =>
 				({
 					...v,
+					...metadata,
 					nextCursor: result.nextCursor,
 					hasMore: result.hasMore,
 				}) as IDataObject,
 		);
-	return [result as IDataObject];
+	return [{ ...result, ...metadata } as IDataObject];
 }

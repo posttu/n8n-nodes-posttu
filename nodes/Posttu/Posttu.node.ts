@@ -1,3 +1,4 @@
+import { partialRead, posttuRequest, isPosttuFailure } from './responses';
 import { actionFields, byName, removedActions, runAction } from './actions';
 import { intentHeaders, publication } from './operations';
 import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
@@ -113,16 +114,11 @@ export class Posttu implements INodeType {
 			async getAccounts(
 				this: ILoadOptionsFunctions,
 			): Promise<INodePropertyOptions[]> {
-				const result: unknown =
-					await this.helpers.httpRequestWithAuthentication.call(
-						this,
-						'posttuApi',
-						{
-							method: 'GET',
-							url: 'https://posttu.com/api/v1/channels/list',
-							json: true,
-						},
-					);
+				const result = await posttuRequest(this, {
+					method: 'GET',
+					url: 'https://posttu.com/api/v1/channels/list',
+					json: true,
+				});
 				if (!isRecord(result) || !Array.isArray(result.data))
 					throw new NodeOperationError(
 						this.getNode(),
@@ -139,17 +135,12 @@ export class Posttu implements INodeType {
 			async getChannels(
 				this: ILoadOptionsFunctions,
 			): Promise<INodePropertyOptions[]> {
-				const result: unknown =
-					await this.helpers.httpRequestWithAuthentication.call(
-						this,
-						'posttuApi',
-						{
-							method: 'GET',
-							url: 'https://posttu.com/api/v1/channels/list',
-							qs: { onlySocialChannels: true },
-							json: true,
-						},
-					);
+				const result = await posttuRequest(this, {
+					method: 'GET',
+					url: 'https://posttu.com/api/v1/channels/list',
+					qs: { onlySocialChannels: true },
+					json: true,
+				});
 				if (!isRecord(result) || !Array.isArray(result.data))
 					throw new NodeOperationError(
 						this.getNode(),
@@ -181,16 +172,11 @@ export class Posttu implements INodeType {
 							'Enter a valid post ID',
 							{ itemIndex: i },
 						);
-					const result: unknown =
-						await this.helpers.httpRequestWithAuthentication.call(
-							this,
-							'posttuApi',
-							{
-								method: 'GET',
-								url: 'https://posttu.com/api/v1/posts/' + postId,
-								json: true,
-							},
-						);
+					const result = await posttuRequest(this, {
+						method: 'GET',
+						url: 'https://posttu.com/api/v1/posts/' + postId,
+						json: true,
+					});
 					const post =
 						isRecord(result) &&
 						isRecord(result.data) &&
@@ -226,6 +212,7 @@ export class Posttu implements INodeType {
 							scheduledFor,
 							permalink,
 							metrics,
+							...partialRead(result),
 						},
 						pairedItem: { item: i },
 					});
@@ -233,7 +220,9 @@ export class Posttu implements INodeType {
 				}
 				const guidance = removedActions.get(String(operation));
 				if (guidance)
-					throw new NodeOperationError(this.getNode(), guidance, { itemIndex: i });
+					throw new NodeOperationError(this.getNode(), guidance, {
+						itemIndex: i,
+					});
 				const action = byName.get(String(operation));
 				if (action) {
 					for (const json of await runAction(this, action, i))
@@ -285,37 +274,23 @@ export class Posttu implements INodeType {
 					isDraft: operation === 'draft',
 					postDetails: { base, channels: [channelId] },
 				};
-				const response: unknown =
-					await this.helpers.httpRequestWithAuthentication.call(
-						this,
-						'posttuApi',
-						{
-							method: 'POST',
-							url: 'https://posttu.com/api/v1/posts/create',
-							headers: intentHeaders(
-								isRecord(extra) ? extra.idempotencyKey : undefined,
-							),
-							body,
-							json: true,
-						},
-					);
-				if (
-					!isRecord(response) ||
-					response.success === false ||
-					!Array.isArray(response.data)
-				) {
+				const response = await posttuRequest(
+					this,
+					{
+						method: 'POST',
+						url: 'https://posttu.com/api/v1/posts/create',
+						headers: intentHeaders(
+							isRecord(extra) ? extra.idempotencyKey : undefined,
+						),
+						body,
+					},
+					false,
+					'post',
+				);
+				if (!Array.isArray(response.data))
 					throw new NodeOperationError(
 						this.getNode(),
-						isRecord(response) && typeof response.error === 'string'
-							? response.error
-							: 'Invalid Posttu response',
-						{ itemIndex: i },
-					);
-				}
-				if (!response.data.length)
-					throw new NodeOperationError(
-						this.getNode(),
-						'Posttu returned no post IDs',
+						'Missing post IDs. Check delivery before retrying.',
 						{ itemIndex: i },
 					);
 				const details = publication(response);
@@ -334,10 +309,16 @@ export class Posttu implements INodeType {
 					throw new NodeOperationError(
 						this.getNode(),
 						error instanceof Error ? error : String(error),
-						{ itemIndex: i },
+						{
+							itemIndex: i,
+							...(isPosttuFailure(error)
+								? { description: JSON.stringify(error.details) }
+								: {}),
+						},
 					);
 				output.push({
 					json: {
+						...(isPosttuFailure(error) ? error.details : {}),
 						error: error instanceof Error ? error.message : String(error),
 					},
 					pairedItem: { item: i },
