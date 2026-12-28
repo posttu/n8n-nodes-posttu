@@ -429,7 +429,7 @@ function output(op: Operation, input: Row, response: Row): Row {
 		const next = nested.nextCursor ?? response.nextCursor ?? response.cursor;
 		const encoded = record(next) ? JSON.stringify(next) : next;
 		const nextCursor =
-			items.length && encoded !== input.cursor && encoded != null
+			encoded !== input.cursor && encoded != null
 				? String(encoded)
 				: null;
 		return { items, count: items.length, nextCursor, hasMore: !!nextCursor };
@@ -519,6 +519,7 @@ export async function perform(
 	);
 	demand(
 		typeof ticket.mediaId === 'string' &&
+			/^[\w-]+$/.test(ticket.mediaId) &&
 			ticket.method === 'PUT' &&
 			typeof ticket.url === 'string' &&
 			ticket.url.startsWith('https://') &&
@@ -544,26 +545,31 @@ export async function perform(
 				' before retrying.',
 		);
 	}
+	return finalizeUpload(send, ticket.mediaId);
+}
+
+export async function finalizeUpload(send: Transport, mediaId: string): Promise<Row> {
+	demand(/^[\w-]+$/.test(mediaId), 'Invalid upload ID');
 	const finalized = checkResponse(
 		await send({
 			method: 'POST',
 			path: '/api/v1/media/finalize',
 			headers: {},
-			params: { mediaIds: [ticket.mediaId] },
+			params: { mediaIds: [mediaId] },
 		}),
 	);
 	const row =
 		Array.isArray(finalized.data) &&
-		finalized.data.find((v) => record(v) && v.id === ticket.mediaId);
+		finalized.data.find((v) => record(v) && v.id === mediaId);
 	demand(
 		record(row) &&
 			row.exists === true &&
 			['PROCESSING', 'LIVE'].includes(String(row.status)),
-		'Could not confirm upload. Check media ID ' + ticket.mediaId,
+		'Could not confirm upload. Check media ID ' + mediaId,
 	);
 	return {
-		id: ticket.mediaId,
-		mediaId: ticket.mediaId,
+		id: mediaId,
+		mediaId,
 		status: row.status,
 		exists: true,
 	};

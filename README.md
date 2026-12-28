@@ -4,7 +4,7 @@ Use **Posttu** to publish posts, reply to customers, manage broadcasts and track
 
 ## Connect your workspace
 
-1. Open **Settings → Community nodes → Install** in self-hosted n8n and enter `@posttu/n8n-nodes-posttu`. Availability in n8n Cloud depends on verification.
+1. Open **Settings → Community nodes → Install** in self-hosted n8n and enter `@posttu/n8n-nodes-posttu`. The version available in n8n Cloud may differ during rollout.
 2. In Posttu, open **Settings → API Keys** and [create a workspace key](https://docs.posttu.com/authentication). Include `posts:read` for the connection test, even if your workspace has no posts.
 3. Add a **Posttu API** credential in n8n. Paste the key into **API Key** without the `Bearer` prefix.
 
@@ -47,11 +47,13 @@ Use `deliveryId` to avoid sending the same alert twice. If a post action times o
 3. For a comment, map the original channel and platform with the comment’s `inboxItemId` into **Reply to Comment**. **Create Comment** instead needs the social network’s external post ID and starts a new top-level comment.
 4. Grant `inbox:write` for replies and moderation. Check success before marking an item read, changing priority or archiving it. A mention may have no reply target.
 
-Testing sends real messages and public comments. Use an account you control. Deduplicate webhook deliveries by `deliveryId`. For a DM, map a unique idempotency key per intended message and reuse it only for identical retries. If a comment times out, inspect the post before trying again.
+Testing sends real messages and public comments. Use an account you control. Deduplicate webhook deliveries by `deliveryId`. Use a unique idempotency key for each message, comment, reply, post update or reschedule. Combine a stable source event ID with the step name and target ID. Reuse that key only for an identical retry. If the platform accepted a comment but the inbox did not sync, check the returned comment ID in Posttu and do not resend it.
 
 ## Reuse media
 
 **List Media** and **Find Media** require `posts:read`. Filter by file name, tag, alt text, file type or folder. **Upload Media** requires `posts:write` and a file, file name and MIME type. Supply the name of the incoming binary field, usually `data`. Lists return one item per row. Use the last row’s `nextCursor` once per page. If the upload is still processing, delay and check **Get Media Status** until `LIVE`. Stop on failure or after a bounded number of attempts. Map the media ID into the next action.
+
+If a file transferred but confirmation failed, save the returned `mediaId`. After any indicated wait, check **Get Media Status**. If the upload still needs finalization, enter that ID in **Upload Media → Resume Media ID**. This skips the binary transfer. Clear the field before uploading a new file.
 
 ## Manage broadcasts
 
@@ -63,7 +65,7 @@ Use `inbox:write` for changes and `inbox:read` for **List Broadcasts** and **Get
 
 Use `posts:write` for edits, rescheduling and bulk posts. Check bulk progress with `posts:read`. Add only the permissions your flow uses.
 
-## Updating workflows from 0.2.0
+## Upgrading from 0.2.0 to 0.3.0
 
 Remove **Approve Posts** and **Reject Posts** from existing workflows. A signed-in reviewer must make these decisions in Posttu. To continue a workflow after a decision, use **Posttu Trigger** with **Post Publish Approved** or **Post Publish Rejected**.
 
@@ -85,6 +87,6 @@ Enabling keyword collection can incur charges. A preview checks a sample event w
 
 The node checks the HTTP status and the top-level Posttu response. It does not follow redirects or automatically repeat a failed write. Leave **Retry On Fail** off for publishing and delivery actions. When a write is unconfirmed, check the post, conversation or upload group in Posttu before submitting anything again.
 
-With **Continue On Fail**, branch on `success === false`. The error item stays paired to its input. Depending on the response it includes `status`, `code`, `requestId`, `retryable`, `retryAfterSeconds`, `partial`, `action`, `postIds`, `messageIds`, `bulkUploadGroupId`, `receipts` and ordered `outcomes`. A retry delay is a minimum wait. It never overrides `retryable: false` or `action: "reconcile"`. Provider error bodies and credentials are excluded.
+With **Continue On Fail**, branch on `success === false`. The error item stays paired to its input. Depending on the response it includes `status`, `code`, `requestId`, `retryable`, `retryAfterSeconds`, `partial`, `action`, `postIds`, `messageIds`, `commentId`, `accepted`, `localSuccess`, `mediaId`, `bulkUploadGroupId`, `receipts` and ordered `outcomes`. A retry delay is a minimum wait. It never overrides `retryable: false` or `action: "reconcile"`. Provider error bodies and credentials are excluded.
 
 For lists, `partial: true` means some data was unavailable. Inspect `warnings` and follow `nextCursor` when `hasMore` is true. An empty page with a continuation or partial warning returns one metadata item with `count: 0` and `items: []`. A complete empty list still returns no items.

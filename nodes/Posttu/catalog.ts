@@ -293,9 +293,10 @@ register(
 		id('inboxItemId', 'Comment Inbox Item ID'),
 		field('externalPostId', 'External Post ID'),
 		{ ...message, required: true },
+		intent,
 	],
 	'Replies to an existing inbox comment. Testing posts a public reply.',
-	['success', 'inboxItemId', 'channelId'],
+	['success', 'inboxItemId', 'channelId', 'commentId'],
 );
 register(
 	'Inbox',
@@ -312,9 +313,10 @@ register(
 		]),
 		id('externalPostId', 'External Post ID'),
 		{ ...message, required: true },
+		intent,
 	],
 	'Posts a top-level comment on a social post. Testing posts a real comment.',
-	['success', 'externalPostId', 'channelId'],
+	['success', 'externalPostId', 'channelId', 'commentId'],
 );
 for (const [key, label, path, extra] of [
 	[
@@ -534,6 +536,7 @@ register(
 		field('title', 'Title'),
 		field('firstComment', 'First Comment'),
 		media,
+		intent,
 	],
 	'Updates supplied fields on a post.',
 );
@@ -544,7 +547,7 @@ register(
 	'Reschedule Post',
 	'PATCH',
 	'posts/{postId}',
-	[postId, date('timestamp', 'Publish At', true)],
+	[postId, date('timestamp', 'Publish At', true), intent],
 	'Moves a post to a future publishing time.',
 	['id', 'scheduledFor', 'postStatus'],
 );

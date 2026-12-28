@@ -1,4 +1,11 @@
-import { partialRead, posttuRequest, isObject } from './responses';
+import { receiptFor } from './receipts';
+import {
+	partialRead,
+	posttuRequest,
+	posttuFailure,
+	isPosttuFailure,
+} from './responses';
+import { NodeOperationError } from 'n8n-workflow';
 import type {
 	IDataObject,
 	IExecuteFunctions,
@@ -11,7 +18,12 @@ import {
 	type Field,
 	type Row,
 } from './catalog';
-import { perform, type FileTransport } from './operations';
+import {
+	perform,
+	finalizeUpload,
+	type Transport,
+	type FileTransport,
+} from './operations';
 
 // Filter once so the editor, AI tools and execution all use the same actions.
 export const removedActions = new Map([
@@ -53,7 +65,13 @@ function field(op: Operation, f: Field): INodeProperties {
 		type: 'string',
 		default: '',
 		displayOptions: {
-			show: { resource: [op.resource.toLowerCase()], operation: [keyFor(op)] },
+			show: {
+				resource: [op.resource.toLowerCase()],
+				operation: [keyFor(op)],
+			},
+			...(op.key === 'upload_media'
+				? { hide: { resumeUpload: [{ _cnd: { exists: true } }] } }
+				: {}),
 		},
 	};
 	if (binary) props.default = 'data';
@@ -116,6 +134,17 @@ export function actionFields(): INodeProperties[] {
 		for (const op of actions)
 			for (const f of op.fields) fields.push(field(op, f));
 	}
+	fields.push({
+		displayName: 'Resume Media ID',
+		name: 'resumeUpload',
+		type: 'string',
+		default: '',
+		displayOptions: {
+			show: { resource: ['media'], operation: ['upload_media'] },
+		},
+		description:
+			'To finish an interrupted upload, enter its media ID. Leave blank to upload a new file.',
+	});
 	return fields;
 }
 export async function runAction(
@@ -124,10 +153,15 @@ export async function runAction(
 	i: number,
 ): Promise<IDataObject[]> {
 	const input: Row = {};
-	for (const f of op.fields)
-		input[f.key] = ctx.getNodeParameter(param(op, f), i, '');
+	const resume =
+		op.key === 'upload_media'
+			? String(ctx.getNodeParameter('resumeUpload', i, '') ?? '').trim()
+			: '';
+	if (!resume)
+		for (const f of op.fields)
+			input[f.key] = ctx.getNodeParameter(param(op, f), i, '');
 	let file: FileTransport | undefined;
-	if (op.key === 'upload_media') {
+	if (op.key === 'upload_media' && !resume) {
 		const bytes = await ctx.helpers.getBinaryDataBuffer(i, String(input.file));
 		file = {
 			bytes: bytes.length,
@@ -156,45 +190,64 @@ export async function runAction(
 		};
 	}
 	let metadata: IDataObject = {};
-	let emptyCursor: string | undefined;
-	const result = await perform(
-		op,
-		input,
-		async ({ method, path, params, headers }): Promise<unknown> => {
-			const readOnly = method === 'GET' || op.scope.endsWith(':read');
-			const body = await posttuRequest(
-				ctx,
-				{
-					method,
-					url: 'https://posttu.com' + path,
-					headers,
-					...(method === 'GET'
-						? { qs: params as IDataObject }
-						: { body: params as IDataObject }),
-				},
-				readOnly,
-				readOnly
-					? undefined
-					: op.key === 'send_message'
-						? 'message'
-						: op.key === 'bulk_posts'
-							? 'bulk'
-							: undefined,
+	let transferredId: string | undefined;
+	const send: Transport = async ({
+		method,
+		path,
+		params,
+		headers,
+	}): Promise<unknown> => {
+		if (path === '/api/v1/media/finalize' && Array.isArray(params.mediaIds)) {
+			transferredId = params.mediaIds[0];
+		}
+		const readOnly = method === 'GET' || op.scope.endsWith(':read');
+		const body = await posttuRequest(
+			ctx,
+			{
+				method,
+				url: 'https://posttu.com' + path,
+				headers,
+				...(method === 'GET'
+					? { qs: params as IDataObject }
+					: { body: params as IDataObject }),
+			},
+			readOnly,
+			readOnly ? undefined : receiptFor(op.key),
+		);
+		metadata = partialRead(body);
+		return body;
+	};
+	let result: Row;
+	try {
+		result = resume
+			? await finalizeUpload(send, resume)
+			: await perform(op, input, send, file);
+	} catch (error) {
+		if (!transferredId) {
+			if (isPosttuFailure(error))
+				throw posttuFailure(ctx, error.details, error.message);
+			throw new NodeOperationError(
+				ctx.getNode(),
+				error instanceof Error ? error : String(error),
+				{ itemIndex: i },
 			);
-			metadata = partialRead(body);
-			const cursor =
-				(isObject(body.data) ? body.data.nextCursor : undefined) ??
-				body.nextCursor ??
-				body.cursor;
-			if (cursor != null && (typeof cursor === 'string' || isObject(cursor))) {
-				const value =
-					typeof cursor === 'string' ? cursor : JSON.stringify(cursor);
-				if (value !== input.cursor) emptyCursor = value;
-			}
-			return body;
-		},
-		file,
-	);
+		}
+		throw posttuFailure(
+			ctx,
+			{
+				...(isPosttuFailure(error) ? error.details : {}),
+				success: false,
+				retryable: false,
+				action: 'reconcile',
+				mediaId: transferredId,
+			},
+			'Could not confirm media ID ' +
+				transferredId +
+				'. Check its status or use Resume Media ID to finish without uploading again.',
+		);
+	}
+	const emptyCursor =
+		typeof result.nextCursor === 'string' ? result.nextCursor : undefined;
 	if (result.found === false)
 		return metadata.partial ? [{ ...metadata, found: false }] : [];
 	if (result.success === false) metadata.retryable = false;
